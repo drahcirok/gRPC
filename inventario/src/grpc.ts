@@ -22,6 +22,7 @@ interface Stock {
 interface SolicitudReserva {
   sku: string;
   cantidad: number;
+  clave_idempotencia: string;
 }
 
 interface Reserva {
@@ -32,7 +33,8 @@ interface Reserva {
 
 const esperar = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-export function iniciarGrpc(stock: Map<string, number>, retardoMs: number) {
+export function iniciarGrpc(stock: Map<string, number>, retardoMs: number, consumirLenta: () => boolean) {
+  const reservas = new Map<string, { sku: string; cantidad: number; respuesta: Reserva }>();
   async function consultarStock(
     call: grpc.ServerUnaryCall<SolicitudStock, Stock>,
     callback: grpc.sendUnaryData<Stock>,
@@ -51,10 +53,23 @@ export function iniciarGrpc(stock: Map<string, number>, retardoMs: number) {
     call: grpc.ServerUnaryCall<SolicitudReserva, Reserva>,
     callback: grpc.sendUnaryData<Reserva>,
   ) {
-    if (retardoMs > 0) await esperar(retardoMs);
-    const { sku, cantidad } = call.request;
+    const { sku, cantidad, clave_idempotencia: clave } = call.request;
+    // No hay espera entre la consulta de la clave y la modificación del stock.
+    const previa = clave ? reservas.get(clave) : undefined;
+    if (previa && (previa.sku !== sku || previa.cantidad !== cantidad)) {
+      console.log(`[inventario] clave ${clave}: ALREADY_EXISTS (datos distintos)`);
+      callback({ code: grpc.status.ALREADY_EXISTS, details: "La clave ya se usó con otros datos" });
+      return;
+    }
     if (!Number.isInteger(cantidad) || cantidad <= 0) {
       callback({ code: grpc.status.INVALID_ARGUMENT, details: "cantidad debe ser un entero mayor que 0" });
+      return;
+    }
+    if (previa) {
+      console.log(`[inventario] clave ${clave}: reserva reproducida`);
+      if (consumirLenta()) await esperar(Number(process.env.CAOS_RETARDO_MS ?? 3000));
+      else if (retardoMs > 0) await esperar(retardoMs);
+      callback(null, previa.respuesta);
       return;
     }
     const disponible = stock.get(sku);
@@ -68,7 +83,12 @@ export function iniciarGrpc(stock: Map<string, number>, retardoMs: number) {
     }
     const restante = disponible - cantidad;
     stock.set(sku, restante);
-    callback(null, { sku, reservado: cantidad, restante });
+    const respuesta = { sku, reservado: cantidad, restante };
+    if (clave) reservas.set(clave, { sku, cantidad, respuesta });
+    console.log(`[inventario] clave ${clave || "(sin clave)"}: reservadas ${cantidad} de ${sku}; quedan ${restante}`);
+    if (consumirLenta()) await esperar(Number(process.env.CAOS_RETARDO_MS ?? 3000));
+    else if (retardoMs > 0) await esperar(retardoMs);
+    callback(null, respuesta);
   }
 
   const servidor = new grpc.Server();

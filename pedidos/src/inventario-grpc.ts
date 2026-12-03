@@ -12,7 +12,7 @@ const definicion = protoLoader.loadSync(path.join(__dirname, "../proto/inventari
 const paquete = grpc.loadPackageDefinition(definicion) as any;
 const inventario = new paquete.inventario.Inventario(INVENTARIO_GRPC, grpc.credentials.createInsecure());
 
-export function llamar<T>(metodo: string, peticion: object): Promise<T> {
+function llamarUnaVez<T>(metodo: string, peticion: object): Promise<T> {
   return new Promise((resolve, reject) => {
     const plazo = new Date(Date.now() + PLAZO_MS);
     inventario[metodo](peticion, { deadline: plazo }, (err: grpc.ServiceError | null, respuesta: T) => {
@@ -22,12 +22,30 @@ export function llamar<T>(metodo: string, peticion: object): Promise<T> {
   });
 }
 
+export async function llamar<T>(metodo: string, peticion: object): Promise<T> {
+  const intentos = metodo === "Reservar" ? 3 : 1;
+  for (let intento = 1; intento <= intentos; intento++) {
+    try {
+      console.log(`[pedidos] ${metodo}, intento ${intento}/${intentos}`);
+      return await llamarUnaVez<T>(metodo, peticion);
+    } catch (error) {
+      const codigo = (error as grpc.ServiceError).code;
+      console.error(`[pedidos] ${metodo}, intento ${intento}: ${grpc.status[codigo] ?? "ERROR_INTERNO"}`);
+      if (intento === intentos || (codigo !== grpc.status.UNAVAILABLE && codigo !== grpc.status.DEADLINE_EXCEEDED)) {
+        throw error;
+      }
+    }
+  }
+  throw new Error("No se pudo completar la llamada");
+}
+
 const HTTP_DE: Record<number, number> = {
   [grpc.status.INVALID_ARGUMENT]: 400,
   [grpc.status.NOT_FOUND]: 404,
   [grpc.status.FAILED_PRECONDITION]: 409,
   [grpc.status.UNAVAILABLE]: 503,
   [grpc.status.DEADLINE_EXCEEDED]: 504,
+  [grpc.status.ALREADY_EXISTS]: 422,
 };
 
 export function aHttp(e: unknown) {

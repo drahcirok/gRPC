@@ -14,6 +14,28 @@ const stock= new Map<string,number>([
 ]);
 const esperar = (ms:number)=> new Promise <void>((r)=> setTimeout(r,ms));
 const app= express();
+app.use(express.json());
+let lentas = 0;
+
+// Provoca respuestas lentas después de reservar, incluso en reintentos.
+app.post("/caos", (req: Request, res: Response) => {
+    const entrada = req.body?.lentas ?? req.query.lentas;
+    const valor = typeof entrada === "string" && /^\d+$/.test(entrada) ? Number(entrada) : entrada;
+    if (!Number.isInteger(valor) || valor < 0) {
+        res.status(400).json({error: "lentas debe ser un entero no negativo"});
+        return;
+    }
+    lentas = valor;
+    console.log(`[inventario] caos configurado: lentas=${lentas}`);
+    res.json({lentas});
+});
+
+function consumirLenta(): boolean {
+    if (lentas <= 0) return false;
+    lentas--;
+    console.log(`[inventario] respuesta lenta; quedan ${lentas}`);
+    return true;
+}
 
 app.get("/health",(_req: Request, res: Response) =>{
 
@@ -41,4 +63,4 @@ app.listen(PORT,()=>{
     console.log("servicios de inventario escuchando en el puerto: "+PORT+ " retraso: "+RETARDO_MS+"ms");
 });
 
-iniciarGrpc(stock, RETARDO_MS);
+iniciarGrpc(stock, RETARDO_MS, consumirLenta);

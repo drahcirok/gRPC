@@ -19,6 +19,8 @@ interface Pedido {
 }
 
 const pedidos: Pedido []=[];
+const pedidosPorClave = new Map<string, { sku: string; cantidad: number; pedido: Pedido }>();
+const clavesEnProceso = new Set<string>();
 const app= express();
 app.use(express.json());
 
@@ -44,11 +46,31 @@ if (typeof sku !== "string" || typeof cantidad !== "number" || !Number.isInteger
 
 }
 const inicio = performance.now(); // tomar el tiempo de inicio
+const clave = req.get("Idempotency-Key")?.trim() || randomUUID();
+const previo = pedidosPorClave.get(clave);
+if (previo) {
+    if (previo.sku !== sku || previo.cantidad !== cantidad) {
+        console.log(`[pedidos] clave ${clave}: conflicto con pedido existente`);
+        res.status(422).json({error: "IDEMPOTENCY_KEY_CONFLICT", motivo: "La clave ya se usó con otros datos"});
+        return;
+    }
+    console.log(`[pedidos] clave ${clave}: pedido reproducido`);
+    res.set("Idempotent-Replayed", "true").status(201).json(previo.pedido);
+    return;
+}
+if (clavesEnProceso.has(clave)) {
+    console.log(`[pedidos] clave ${clave}: pedido en proceso`);
+    res.status(409).json({error: "IDEMPOTENCY_KEY_IN_PROGRESS", motivo: "La clave está en proceso"});
+    return;
+}
+clavesEnProceso.add(clave);
 
 try{
-        await llamar<{ sku: string; reservado: number; restante: number }>("Reservar", { sku, cantidad });
+        await llamar<{ sku: string; reservado: number; restante: number }>("Reservar", { sku, cantidad, clave_idempotencia: clave });
         const pedido: Pedido = {id : randomUUID(), sku, cantidad, creadoEn: new Date().toISOString()};
         pedidos.push(pedido);
+        pedidosPorClave.set(clave, {sku, cantidad, pedido});
+        console.log(`[pedidos] clave ${clave}: pedido ${pedido.id} creado`);
         res.status(201).json(pedido);
 
     } catch (error) {
@@ -56,6 +78,8 @@ try{
             const { status, cuerpo } = aHttp(error);
             console.error("[pedidos] " + cuerpo.error + ": " + cuerpo.motivo);
             res.status(status).json({ ...cuerpo, duracionMs });
+} finally {
+            clavesEnProceso.delete(clave);
 }
 });
 
