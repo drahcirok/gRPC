@@ -7,6 +7,7 @@ const RETARDO_MS=Number(process.env.RETARDO_MS??1000);
 const stock= new Map<string,number>([
 ["Laptop-14",5],
 ["MOUSE-USB",40],
+["BURGOS-USB",25],
 ["TECLADO-ES",12],
 ["MONITOR-24",0]
 

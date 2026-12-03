@@ -38,19 +38,15 @@ app.get("/pedidos",(_req: Request, res: Response) =>{
 
 app.post("/pedidos",async(req: Request, res: Response )=>{
 const {sku, cantidad}= req.body??{};
-if (typeof sku !== "string" || typeof cantidad !== "number" || cantidad <=0){
-     res.status(400).json ({error: " tipos de datos incorrectos o cantidad negativa"});
+if (typeof sku !== "string" || typeof cantidad !== "number" || !Number.isInteger(cantidad) || cantidad < -2147483648 || cantidad > 2147483647){
+     res.status(400).json ({error: "sku debe ser texto y cantidad un entero de 32 bits"});
      return;
 
 }
 const inicio = performance.now(); // tomar el tiempo de inicio
 
 try{
-        const stock = await llamar<{ sku: string; disponible: number }>("ConsultarStock", { sku });
-        if(stock.disponible < cantidad){
-            res.status(409).json ({error: "stock insuficiente "+ " disponible: "+stock.disponible});
-            return;
-        }
+        await llamar<{ sku: string; reservado: number; restante: number }>("Reservar", { sku, cantidad });
         const pedido: Pedido = {id : randomUUID(), sku, cantidad, creadoEn: new Date().toISOString()};
         pedidos.push(pedido);
         res.status(201).json(pedido);

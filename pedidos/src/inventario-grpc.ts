@@ -23,7 +23,9 @@ export function llamar<T>(metodo: string, peticion: object): Promise<T> {
 }
 
 const HTTP_DE: Record<number, number> = {
+  [grpc.status.INVALID_ARGUMENT]: 400,
   [grpc.status.NOT_FOUND]: 404,
+  [grpc.status.FAILED_PRECONDITION]: 409,
   [grpc.status.UNAVAILABLE]: 503,
   [grpc.status.DEADLINE_EXCEEDED]: 504,
 };
