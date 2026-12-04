@@ -22,6 +22,8 @@ function llamarUnaVez<T>(metodo: string, peticion: object): Promise<T> {
   });
 }
 
+const esperar = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
 export async function llamar<T>(metodo: string, peticion: object): Promise<T> {
   const intentos = metodo === "Reservar" ? 3 : 1;
   for (let intento = 1; intento <= intentos; intento++) {
@@ -34,6 +36,10 @@ export async function llamar<T>(metodo: string, peticion: object): Promise<T> {
       if (intento === intentos || (codigo !== grpc.status.UNAVAILABLE && codigo !== grpc.status.DEADLINE_EXCEEDED)) {
         throw error;
       }
+      const topeMs = 200 * 2 ** (intento - 1);
+      const esperaMs = Math.round(topeMs / 2 + Math.random() * topeMs / 2);
+      console.warn(`[pedidos] reintentando en ${esperaMs} ms`);
+      await esperar(esperaMs);
     }
   }
   throw new Error("No se pudo completar la llamada");
